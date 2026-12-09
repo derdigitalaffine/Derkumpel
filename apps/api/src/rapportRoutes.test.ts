@@ -183,6 +183,39 @@ describe('Rapport REST boundary',()=>{
       expect((await capture()).json().results[0].ok).toBe(false);expect(issues.size).toBe(1);expect(issues.get(100)!.description.endsWith('{invalid')).toBe(true);
     }finally{await app.close();}
   });
+  it.each(['native','automatic'])('preserves the optional work location in %s storage, retries and corrections',async mode=>{
+    const issues=mockRedmine(),app=Fastify();vi.stubEnv('RAPPORT_STORAGE_MODE',mode);
+    app.setErrorHandler((e,_,reply)=>reply.code(e instanceof RedmineError?e.status:500).send({message:e instanceof Error?e.message:String(e)}));
+    registerRapport(app,cfg,r=>({version:1,username:String(r.headers['x-test-user']),password:'test',issuedAt:0}));
+    const send=(method:'GET'|'POST'|'PUT',url:string,payload?:object,user='alice')=>app.inject({method,url,headers:{'x-test-user':user},...(payload?{payload}:{})});
+    const report='/api/rapport/reports/100',capture='/api/rapport/capture',place='Ölmühle Süd';
+    const body={actorId:1,date:'2026-11-26',employees:[1,2],line:{...line,location:'  '+place+'  '}};
+    try{
+      for(const location of ['x'.repeat(201),'A\nB',14,null])expect((await send('POST',capture,{...body,line:{...line,location}})).statusCode).toBe(400);
+      for(let n=0;n<2;n++)expect((await send('POST',capture,body)).json().results).toEqual([{employee:1,ok:true,reportId:100},{employee:2,ok:true,reportId:101}]);
+      expect(issues.size).toBe(2);
+      expect((await send('POST',capture,{...body,line:{...line,location:'Anderer Ort'}})).json().results.every((r:{status:number})=>r.status===409)).toBe(true);
+      expect((await send('GET','/api/rapport/reports/101')).statusCode).toBe(404);
+      expect((await send('GET','/api/rapport/reports/101',undefined,'bob')).json().lines[0].location).toBe(place);
+      const current=(await send('GET',report)).json();
+      expect(current.lines[0]).toMatchObject({activity:line.activity,location:place});
+      const stored=issues.get(100)!;
+      expect(stored.description).toContain(place);
+      if(mode==='native')expect(stored.description).toContain('| Art der Leistung | Ort / Örtlichkeit | Auftrag |');
+      const olderClient=await send('PUT',report,{revision:current.revision,lines:[{...line,activity:'Neue Tätigkeit'}],material:''});
+      expect(olderClient.statusCode).toBe(200);
+      expect(olderClient.json().lines[0].location).toBe(place);
+      const change=await send('PUT',report,{revision:olderClient.json().revision,lines:[{...line,location:'Wiese Nord'}],material:''});
+      expect(change.statusCode).toBe(200);
+      expect(change.json().lines[0].location).toBe('Wiese Nord');
+      const clear=await send('PUT',report,{revision:change.json().revision,lines:[{...line,location:' '}],material:''});
+      expect(clear.statusCode).toBe(200);
+      expect((await send('GET',report)).json().lines[0]).not.toHaveProperty('location');
+      const pause=await send('PUT',report,{revision:clear.json().revision,lines:[{...line,kind:'pause',location:'Nicht speichern'}],material:''});
+      expect(pause.statusCode).toBe(200);
+      expect(pause.json().lines[0]).not.toHaveProperty('location');
+    }finally{await app.close();}
+  });
   it('auto-configures a private storage project without memberships and runs all workflow steps with only the service key',async()=>{const issues=mockRedmine(),app=Fastify();vi.stubEnv('RAPPORT_STORAGE_MODE','automatic');vi.stubEnv('RAPPORT_ENABLED','false');vi.stubEnv('RAPPORT_DIRECTORY_KEY','');vi.stubEnv('DERKUMPEL_ADMIN_API_KEY','');vi.stubEnv('PUSH_POLL_API_KEY','directory');app.setErrorHandler((e,_,reply)=>reply.code(e instanceof RedmineError?e.status:500).send({message:e instanceof Error?e.message:String(e)}));registerRapport(app,cfg,r=>({version:1,username:String(r.headers['x-test-user']),password:'test',issuedAt:0}));const send=(method:'GET'|'POST'|'PUT',url:string,user:string,payload?:object)=>app.inject({method,url,headers:{'x-test-user':user},...(payload?{payload}:{})});try{const roster=await send('GET','/api/rapport/users','alice');expect(roster.statusCode).toBe(200);expect(roster.json().users).toHaveLength(3);const b={actorId:1,date:'2026-11-26',employees:[1,2],line};expect((await send('POST','/api/rapport/capture','alice',b)).json().results.every((r:{ok:boolean})=>r.ok)).toBe(true);expect(issues.size).toBe(2);expect(issues.get(100)?.custom_fields).toEqual([]);expect(issues.get(100)?.description).toContain('DERKUMPEL-RAPPORT/1');const own=(await send('GET','/api/rapport/reports/100','alice')).json();expect(own.state).toBe('draft');expect((await send('GET','/api/rapport/reports/101','alice')).statusCode).toBe(404);const submitted=(await send('POST','/api/rapport/reports/100/transition','alice',{revision:own.revision,action:'submit'})).json();expect(submitted.state).toBe('submitted');const closed=(await send('POST','/api/rapport/reports/100/transition','dispatcher',{revision:submitted.revision,action:'close'})).json();expect(closed.state).toBe('closed');expect(closed.reviewed.by.id).toBe(3);expect(issues.get(100)?.status.id).toBe(1);expect((await send('PUT','/api/rapport/reports/100','dispatcher',{revision:closed.revision,lines:[],material:'',reason:'Test'})).statusCode).toBe(409);const correction=await send('POST','/api/rapport/reports/100/correction','dispatcher',{reason:'Test'});expect(correction.statusCode).toBe(200);expect(correction.json().correction.reportId).toBe(100);expect((await send('POST','/api/rapport/catalog','dispatcher',{kind:'machine',name:'Traktor'})).statusCode).toBe(200);const catalog=await send('GET','/api/rapport/catalog','alice');expect(catalog.json().equipmentRows).toEqual(['Traktor']);expect(issues.get(103)?.subject).toBe('DK Materialkatalog');const list=await send('GET','/api/rapport/reports?from=2026-11-26&to=2026-11-26','alice');expect(list.json().reports).toHaveLength(2);expect((await send('GET','/api/rapport/users','outsider')).statusCode).toBe(403);}finally{await app.close();}});
   it('discovers Grünpflegearbeiten and the exact Ort issue field without configured IDs',async()=>{mockRedmine();vi.stubEnv('GREEN_TRACKER_ID','');vi.stubEnv('GREEN_MUNICIPALITY_FIELD_ID','');vi.stubEnv('GREEN_ENABLED','false');const app=Fastify();app.setErrorHandler((e,_,reply)=>reply.code(e instanceof RedmineError?e.status:500).send({message:e instanceof Error?e.message:String(e)}));registerRapport(app,cfg,r=>({version:1,username:String(r.headers['x-test-user']),password:'test',issuedAt:0}));try{const result=await app.inject({method:'GET',url:'/api/rapport/green/tasks',headers:{'x-test-user':'alice'}});expect(result.statusCode).toBe(200);expect(result.json().tasks).toEqual([{id:701,subject:'Friedhof',municipalities:['Otterberg']},{id:702,subject:'Hecke',municipalities:[]}]);}finally{await app.close();}});
   it('reads closed catalogue tickets without workflows and preserves snapshots after deletion',async()=>{

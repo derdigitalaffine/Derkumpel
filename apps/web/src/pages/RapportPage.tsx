@@ -5,6 +5,7 @@ import { api } from '../api';
 import { getSetting, setSetting, type RapportQueueRecord } from '../db';
 import { useDexieLive } from '../live';
 import { currentRapportQueue,queueCapture,replayRapportQueue,retryRapportQueue,discardRapportQueue,rescheduleRapportQueue } from '../rapportQueue';
+import { RapportLocationField } from '../components/RapportLocationField';
 import { GermanDateField,GermanDateTimeField,QuarterTimeField } from '../components/RapportDateFields';
 import { fromInputTime,inputTime,rapportRouteDate,rapportDatePath,displayDate,displayStamp,isQuarterInstant } from '../rapportBook';
 import type { CurrentUser } from '../types';
@@ -32,6 +33,7 @@ export function RapportPage() {
   const [preferences, setPreferences] = useState<Preferences>({ favorites: [], counts: {} });
   const [preferenceWarning, setPreferenceWarning] = useState(false);
   const [activity, setActivity] = useState('');
+  const [location, setLocation] = useState('');
   const queue=useDexieLive(useCallback(currentRapportQueue,[]),[]);
   const [notice,setNotice]=useState('');
   const [search, setSearch] = useState('');
@@ -42,10 +44,11 @@ export function RapportPage() {
   const [captureError,setCaptureError]=useState('');
   const [editing,setEditing]=useState<RapportQueueRecord|null>(null);
   const [editStart,setEditStart]=useState(''),[editEnd,setEditEnd]=useState(''),[editActivity,setEditActivity]=useState('');
+  const [editLocation,setEditLocation]=useState('');
   const [editError,setEditError]=useState('');
   const [preview,setPreview]=useState<Awaited<ReturnType<typeof api.rapportCaptureCheck>>['results']>([]);
-  const editConflict=async(item:RapportQueueRecord)=>{setEditing(item);setEditStart(inputTime(item.body.line.start));setEditEnd(inputTime(item.body.line.end));setEditActivity(item.body.line.activity);setEditError('');setPreview([]);setSaving(true);try{const result=await api.rapportCaptureCheck(item.body);setPreview(result.results);}catch(e){setEditError(e instanceof Error?e.message:String(e));}finally{setSaving(false);}};
-  const saveConflict=async()=>{if(!editing)return;const start=fromInputTime(editStart,editing.body.line.start),end=fromInputTime(editEnd,editing.body.line.end);if(!start||!end||!isQuarterInstant(start)||!isQuarterInstant(end)||Date.parse(end)<=Date.parse(start)||Date.parse(end)-Date.parse(start)>86400000){setEditError('Bitte gültigen Zeitraum bis maximal 24 Stunden wählen.');return;}setSaving(true);setEditError('');try{await rescheduleRapportQueue(editing.id,start,end,editStart.slice(0,10),editActivity);setEditing(null);}catch(e){setEditError(e instanceof Error?e.message:String(e));}finally{setSaving(false);}};
+  const editConflict=async(item:RapportQueueRecord)=>{setEditing(item);setEditStart(inputTime(item.body.line.start));setEditEnd(inputTime(item.body.line.end));setEditActivity(item.body.line.activity);setEditLocation(item.body.line.location??'');setEditError('');setPreview([]);setSaving(true);try{const result=await api.rapportCaptureCheck(item.body);setPreview(result.results);}catch(e){setEditError(e instanceof Error?e.message:String(e));}finally{setSaving(false);}};
+  const saveConflict=async()=>{if(!editing)return;const start=fromInputTime(editStart,editing.body.line.start),end=fromInputTime(editEnd,editing.body.line.end);if(!start||!end||!isQuarterInstant(start)||!isQuarterInstant(end)||Date.parse(end)<=Date.parse(start)||Date.parse(end)-Date.parse(start)>86400000){setEditError('Bitte gültigen Zeitraum bis maximal 24 Stunden wählen.');return;}setSaving(true);setEditError('');try{await rescheduleRapportQueue(editing.id,start,end,editStart.slice(0,10),editActivity,editLocation);setEditing(null);}catch(e){setEditError(e instanceof Error?e.message:String(e));}finally{setSaving(false);}};
 
   useEffect(() => {
     let active=true;setLoading(true);setError('');setPeople([]);setMissing([]);setActor(null);
@@ -81,9 +84,9 @@ export function RapportPage() {
   const addBatch=async()=>{
     if(!actor||!canAdd||!startAt||!endAt||saving)return;
     setSaving(true);setCaptureError('');setNotice('');
-    const body={actorId:actor.id,date,employees:[...selected],line:{id:crypto.randomUUID(),start:startAt,end:endAt.toISOString(),kind:'work' as const,activity,order:'',machines:[],materials:[]}};
+    const body={actorId:actor.id,date,employees:[...selected],line:{id:crypto.randomUUID(),start:startAt,end:endAt.toISOString(),kind:'work' as const,activity,location:location.trim(),order:'',machines:[],materials:[]}};
     try{await queueCapture(body);}catch(e){setCaptureError(e instanceof Error?e.message:'Lokale Speicherung fehlgeschlagen');setSaving(false);return;}
-    const counts={...preferences.counts};for(const id of selected)counts[id]=(counts[id]??0)+1;savePreferences({...preferences,counts});setMinutes(0);setUseFullDay(false);setActivity('');
+    const counts={...preferences.counts};for(const id of selected)counts[id]=(counts[id]??0)+1;savePreferences({...preferences,counts});setMinutes(0);setUseFullDay(false);setActivity('');setLocation('');
     try{await replayRapportQueue();setNotice(navigator.onLine?'Erfassung gespeichert. Übertragungsstatus unten prüfen.':'Offline erfasst. Übertragung bei Verbindung.');}catch(e){setNotice('Erfassung lokal gesichert. Übertragung steht aus.');}finally{setSaving(false);}
   };
   return <Stack maw={900} mx="auto" gap="md">
@@ -121,7 +124,8 @@ export function RapportPage() {
         <SimpleGrid cols={2} spacing="xs">{increments.map(([amount, label]) => <Button key={amount} h={52} variant="light" disabled={minutes % 15 !== 0 || minutes + amount > 1440} onClick={() => add(amount)}>{label}</Button>)}</SimpleGrid>
         <Button h={56} disabled={!targetMinutes} onClick={() => {setUseFullDay(true);setMinutes(targetMinutes);}}> {targetMinutes ? `Kompletter Arbeitstag · ${formatDuration(targetMinutes)} h` : "Kein regulärer Solltag"} </Button>
         <Button h={48} variant="subtle" color="gray" onClick={() => {setMinutes(0);setUseFullDay(false);}}>Zeit zurücksetzen</Button>
-        <Textarea label="Tätigkeit (optional)" placeholder="z. B. Grünpflege am Friedhof" value={activity} onChange={e => setActivity(e.currentTarget.value)} autosize minRows={2} maxRows={5} maxLength={1000} />
+        <Textarea label="Art der Leistung (optional)" placeholder="z. B. Hecke schneiden" value={activity} onChange={e => setActivity(e.currentTarget.value)} autosize minRows={2} maxRows={5} maxLength={1000} />
+        <RapportLocationField value={location} onChange={setLocation}/>
         <Text size="sm" fw={650}>Gesamt für die Auswahl: {formatDuration((minutes ?? 0) * selectedPeople.length)} h</Text>
         </Stack></Paper></Stack></fieldset>
       {captureError&&<Alert color="red">{captureError}</Alert>}
@@ -130,6 +134,7 @@ export function RapportPage() {
     {queue.length>0&&<Stack gap="sm"><Title order={2} size="h4">Lokale Übertragungswarteschlange</Title>{queue.map(item=><Paper withBorder p="md" key={item.id}><Stack gap="xs">
       <Group justify="space-between"><Text fw={800}>{displayDate(item.body.date)} · {formatDuration(Math.round((Date.parse(item.body.line.end)-Date.parse(item.body.line.start))/60000))} h</Text><Badge color={item.state==='conflict'?'red':'orange'}>{item.state==='conflict'?'Konflikt':'Ausstehend'}</Badge></Group>
       <Text>{item.body.line.activity||'Ohne Tätigkeit'} · {item.body.employees.map(id=>people.find(p=>p.id===id)?.name??'#'+id).join(', ')}</Text>
+      {item.body.line.location&&<Text size="sm" className="rapport-touch-text">Ort: {item.body.line.location}</Text>}
       {item.message&&<Text size="sm" c="red">{item.message}</Text>}
       {item.state==='conflict'&&<Button h={48} variant="filled" disabled={saving||!navigator.onLine} onClick={()=>void editConflict(item)}>Konflikt lösen / Zeit korrigieren</Button>}
       <Button h={48} variant="light" disabled={saving||!navigator.onLine} onClick={()=>{setSaving(true);void retryRapportQueue(item.id).catch(e=>setCaptureError(String(e))).finally(()=>setSaving(false));}}>Erneut übertragen</Button>
@@ -138,7 +143,7 @@ export function RapportPage() {
     <Modal opened={!!editing} onClose={()=>{if(!saving)setEditing(null);}} title="Rapportkonflikt lösen" fullScreen={false}><Stack>
       <Alert variant="light">Die vorhandenen Arbeitszeiten bleiben unverändert. Du kannst diese noch nicht gespeicherte Erfassung verschieben oder den bestehenden Tagesrapport öffnen.</Alert>
       {preview.map(p=><Paper withBorder p="sm" key={p.employee}><Stack gap="xs"><Text fw={700}>{people.find(x=>x.id===p.employee)?.name??'#'+p.employee}</Text><Text size="sm">{p.stored?'Bereits gespeichert – bitte erneut übertragen.':!p.editable?'Rapport gesperrt':p.overlap?'Zeitüberschneidung':'Keine Überschneidung'}</Text>{p.overlaps?.map((l,i)=><Text size="sm" key={i}>{displayStamp(l.start)} – {displayStamp(l.end)} · {l.activity||'Ohne Tätigkeit'}</Text>)}{p.reportId&&<Button component={Link} to={'/rapport/book?date='+editing?.body.date+'&report='+p.reportId} variant="light" h={48}>Tagesrapport #{p.reportId} öffnen</Button>}</Stack></Paper>)}
-      <GermanDateTimeField label="Neuer Beginn" value={editStart} onChange={setEditStart} disabled={saving}/><GermanDateTimeField label="Neues Ende" value={editEnd} onChange={setEditEnd} disabled={saving}/><Textarea label="Tätigkeit" value={editActivity} onChange={e=>setEditActivity(e.currentTarget.value)} disabled={saving}/>{editError&&<Alert color="red">{editError}</Alert>}
+      <GermanDateTimeField label="Neuer Beginn" value={editStart} onChange={setEditStart} disabled={saving}/><GermanDateTimeField label="Neues Ende" value={editEnd} onChange={setEditEnd} disabled={saving}/><Textarea label="Art der Leistung" maxLength={1000} value={editActivity} onChange={e=>setEditActivity(e.currentTarget.value)} disabled={saving}/><RapportLocationField value={editLocation} onChange={setEditLocation} disabled={saving}/>{editError&&<Alert color="red">{editError}</Alert>}
       <Button h={52} loading={saving} disabled={!preview.length||preview.some(p=>p.stored||!p.editable)} onClick={()=>void saveConflict()}>Korrigierten Vorgang übertragen</Button>
       <Button h={48} variant="default" disabled={saving} onClick={()=>setEditing(null)}>Abbrechen</Button>
     </Stack></Modal>
