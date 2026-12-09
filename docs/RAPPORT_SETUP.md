@@ -97,3 +97,9 @@ Maschinen/Material: Verbrauchsmaterial behält Menge/Einheit, Maschinen werden i
 
 ## Gemeinsamer Ressourcen-Katalog und Halbstundenraster
 Neue Maschinen und Verbrauchsmaterialien aus persönlichen Rapporten und Grünpflegeabschlüssen werden bei validierter Online-Speicherung in `DK Materialkatalog` ergänzt. Automatische Kennungen sind deterministisch. Typ und Materialeinheit bleiben getrennt; abweichende Typen im maßgeblichen Katalog werden nicht stillschweigend umklassifiziert. Alte Geräte-Tickets bleiben lesbar, werden aber durch einen gleichnamigen Verbrauchsmaterialeintrag im gemeinsamen Katalog ausgeblendet. Maschinenzeit: neue oder geänderte Werte 30 bis 1440 Minuten in 30-Minuten-Schritten, historische Werte unverändert. Kolonnenpicker als höhenabhängige Vollbildauswahl, mit separater Auswahlseite für Ausnahmen. Extrem kleine Viewports bzw. eingeblendete Tastatur können einen Scroll-Fallback benötigen.
+
+## Ort / Örtlichkeit im Tagesrapport
+
+Beim Erfassen einer Arbeitsleistung kannst du neben **Art der Leistung** einen **Ort / Örtlichkeit** eintragen, etwa „Friedhof Otterberg“. Das optionale Freitextfeld gilt pro Rapportzeile (bei Sammelerfassung für alle ausgewählten Mitarbeiter). Es bleibt bei Offline-Erfassung und späterer Übertragung erhalten. Im Tagesrapport kannst du es am Handy in der Position oder am Desktop direkt in der Spalte bearbeiten bzw. leeren. Einzel- und Sammel-PDF führen den Ort in einer eigenen Spalte.
+
+Der Eintrag liegt im bestehenden privaten Rapportdatensatz in Redmine. Es ist kein neues Redmine-Feld nötig; alte Rapporte bleiben lesbar und archivierte PDFs unverändert. Der Ort wird nicht per GPS erfasst und ist unabhängig vom Ticketfeld „Ort“ im Grünpflegekatalog. Pausen haben keinen Arbeitsort.

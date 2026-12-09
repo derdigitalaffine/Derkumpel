@@ -7,13 +7,13 @@ import {fromInputTime,inputTime,quarterOptions,lineMinutes,displayDate,type Rapp
 function Trigger({label,children,disabled,onClick}:{label:string;children:ReactNode;disabled:boolean;onClick:()=>void}){
   return disabled?<span>{children}</span>:<UnstyledButton type="button" className="rapport-inline-trigger" aria-label={label} onClick={onClick}>{children}</UnstyledButton>;
 }
-export function InlineText({value,label,disabled,onChange,multiline=false}:{value:string;label:string;disabled:boolean;onChange:(v:string)=>void;multiline?:boolean}){
+export function InlineText({value,label,disabled,onChange,multiline=false,maxLength}:{value:string;label:string;disabled:boolean;onChange:(v:string)=>void;multiline?:boolean;maxLength?:number}){
   const [active,setActive]=useState(false),[raw,setRaw]=useState(value);
   const cancelled=useRef(false);
   const commit=()=>{setActive(false);if(!cancelled.current&&raw!==value)onChange(raw);};
   if(!active||disabled)return <Trigger label={label+' bearbeiten'} disabled={disabled} onClick={()=>{cancelled.current=false;setRaw(value);setActive(true);}}>{value||'–'}</Trigger>;
   const key=(e:KeyboardEvent<HTMLInputElement|HTMLTextAreaElement>)=>{if(e.key==='Escape'){e.preventDefault();cancelled.current=true;setActive(false);}else if(e.key==='Enter'&&(!multiline||!e.shiftKey)){e.preventDefault();e.currentTarget.blur();}};
-  return multiline?<Textarea autoFocus autosize minRows={2} aria-label={label} value={raw} onChange={e=>setRaw(e.currentTarget.value)} onBlur={commit} onKeyDown={key}/>:<TextInput autoFocus aria-label={label} value={raw} onChange={e=>setRaw(e.currentTarget.value)} onBlur={commit} onKeyDown={key}/>;
+  return multiline?<Textarea maxLength={maxLength} autoFocus autosize minRows={2} aria-label={label} value={raw} onChange={e=>setRaw(e.currentTarget.value)} onBlur={commit} onKeyDown={key}/>:<TextInput maxLength={maxLength} autoFocus aria-label={label} value={raw} onChange={e=>setRaw(e.currentTarget.value)} onBlur={commit} onKeyDown={key}/>;
 }
 export function InlineTime({value,date,label,disabled,onChange,onError}:{value:string;date:string;label:string;disabled:boolean;onChange:(v:string)=>void;onError:(s:string)=>void}){
   const [active,setActive]=useState(false);const local=inputTime(value),clock=local.slice(11);

@@ -394,6 +394,7 @@ body {
 .rapport-touch-time-line { width: 2px; min-height: 12px; height: 18px; border-radius: 1px; background: var(--mantine-color-default-border); }
 .rapport-touch-body { min-width: 0; display: grid; gap: 5px; }
 .rapport-touch-text { overflow-wrap: anywhere; }
+.rapport-paper-table .rapport-location-cell { min-width: 140px; max-width: 210px; overflow-wrap: anywhere; }
 .rapport-touch-chevron { color: var(--mantine-color-dimmed); display: flex; align-items: center; justify-content: center; }
 .rapport-editor-body { max-width: 760px; margin-inline: auto; padding-bottom: max(16px,env(safe-area-inset-bottom)); }
 .rapport-editor-footer { position: sticky; bottom: 0; padding: 12px 0 max(12px,env(safe-area-inset-bottom)); background: var(--mantine-color-body); display: grid; gap: 5px; z-index: 2; }
